@@ -1,4 +1,6 @@
 import os
+import time
+
 import requests
 from portfolio_config import (
     CRYPTO_HOLDINGS,
@@ -204,16 +206,33 @@ message += (
 # SEND TELEGRAM
 # =========================================================
 
-response = requests.post(
-    f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-    json={
-        "chat_id": CHAT_ID,
-        "text": message,
-    },
-    timeout=30,
-)
+def send_telegram(text):
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    for attempt in range(1, 4):
+        try:
+            response = requests.post(
+                url,
+                json={"chat_id": CHAT_ID, "text": text},
+                timeout=(10, 30),
+            )
+        except requests.exceptions.SSLError:
+            raise RuntimeError("Telegram TLS verification failed.") from None
+        except requests.exceptions.ConnectionError:
+            if attempt == 3:
+                raise RuntimeError(
+                    "Telegram connection failed after 3 attempts."
+                ) from None
+            delay = 2 ** attempt
+            print(f"Telegram connection failed; retrying in {delay}s.", flush=True)
+            time.sleep(delay)
+            continue
+        except requests.exceptions.RequestException:
+            raise RuntimeError("Telegram request failed.") from None
 
-response.raise_for_status()
+        if not response.ok:
+            raise RuntimeError(f"Telegram returned HTTP {response.status_code}.")
+        return
 
+
+send_telegram(message)
 print("Telegram message sent successfully.")
-print(response.text)

@@ -30,6 +30,8 @@ jobs:
         run: pip install requests
 
       - name: Run Portfolio Overview
+        id: portfolio_overview
+        continue-on-error: true
         run: python overview.py
 
       - name: Run crypto bot
@@ -50,3 +52,9 @@ jobs:
           git add portfolio_state.json stocks_state.json || true
           git commit -m "Update portfolio state" || echo "No changes to commit"
           git push
+
+      - name: Flag failed portfolio overview
+        if: ${{ !cancelled() && steps.portfolio_overview.outcome == 'failure' }}
+        run: |
+          echo "::error::Portfolio overview failed; separate reports were allowed to run."
+          exit 1

@@ -1,6 +1,6 @@
 import os
 import requests
-from portfolio_config import ROBUR_UNITS, ROBUR_VALUE_EUR, ROBUR_COST_EUR, PENSIONS, PENSION_VALUE_EUR, AS_OF
+from portfolio_config import ROBUR_UNITS, ROBUR_VALUE_EUR, ROBUR_COST_EUR, PENSIONS, PENSION_VALUE_EUR, AS_OF, ROBUR_COST_KNOWN, JOURNAL_APPLIED
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 CHAT_ID = os.environ["CHAT_ID"]
@@ -17,7 +17,12 @@ message = "📈 Robur Technology Daily\n\n"
 message += f"Swedbank snapshot: {AS_OF} (not live)\n"
 message += f"Units: {UNITS:.4f}\n"
 message += f"Current Value: {current_value:,.2f} €\n\n"
-message += f"Profit: {profit_emoji} {profit:+,.2f} € ({profit_pct:+.2f}%)"
+if ROBUR_COST_KNOWN:
+    message += f"Profit: {profit_emoji} {profit:+,.2f} € ({profit_pct:+.2f}%)"
+else:
+    message += "Profit unavailable: purchase cost missing."
+if JOURNAL_APPLIED:
+    message += "\nQuantities include the purchase journal; prices are from the snapshot."
 
 message += "\n\n🛟 Swedbank pensions · same snapshot\n"
 for name, _, _, value in PENSIONS:

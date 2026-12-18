@@ -4,6 +4,17 @@ on:
   schedule:
     - cron: "39 10 * * *"
   workflow_dispatch:
+    inputs:
+      report:
+        description: Report to send
+        type: choice
+        default: all
+        options:
+          - all
+          - overview
+          - crypto
+          - swedbank
+          - trading212
 
 permissions:
   contents: read
@@ -31,18 +42,22 @@ jobs:
         run: pip install requests
 
       - name: Run Portfolio Overview
+        if: ${{ github.event_name == 'schedule' || inputs.report == 'all' || inputs.report == 'overview' }}
         id: portfolio_overview
         continue-on-error: true
         run: python overview.py
 
       - name: Run crypto bot
+        if: ${{ github.event_name == 'schedule' || inputs.report == 'all' || inputs.report == 'crypto' }}
         run: python main.py
 
       - name: Run Robur bot
+        if: ${{ github.event_name == 'schedule' || inputs.report == 'all' || inputs.report == 'swedbank' }}
         continue-on-error: true
         run: python robur.py
 
       - name: Run Trading212 bot
+        if: ${{ github.event_name == 'schedule' || inputs.report == 'all' || inputs.report == 'trading212' }}
         run: python stocks.py
 
       

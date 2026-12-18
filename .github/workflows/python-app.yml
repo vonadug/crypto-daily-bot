@@ -15,7 +15,7 @@ jobs:
     env:
       BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
       CHAT_ID: ${{ secrets.CHAT_ID }}
-      PORTFOLIO_INPUT_JSON: ${{ secrets.PORTFOLIO_INPUT_JSON }}
+      PORTFOLIO_INPUT_JSON: ${{ secrets.PORTFOLIO_INPUT_JSON_V2 }}
 
     steps:
       - uses: actions/checkout@v7

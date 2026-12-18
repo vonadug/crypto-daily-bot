@@ -15,6 +15,7 @@ on:
           - crypto
           - swedbank
           - trading212
+          - configure_menu
 
 permissions:
   contents: read
@@ -40,6 +41,12 @@ jobs:
 
       - name: Install dependencies
         run: pip install requests
+
+      - name: Install investment Telegram menu
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.report == 'configure_menu' }}
+        env:
+          INVEST_WEBHOOK_KEY: ${{ secrets.INVEST_WEBHOOK_KEY }}
+        run: python install_menu.py
 
       - name: Run Portfolio Overview
         if: ${{ github.event_name == 'schedule' || inputs.report == 'all' || inputs.report == 'overview' }}

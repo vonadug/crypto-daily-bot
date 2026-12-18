@@ -1,28 +1,28 @@
 import os
 import requests
-from datetime import datetime
-from portfolio_config import ROBUR_UNITS, ROBUR_NAV, ROBUR_AVG_PRICE_EUR
+from portfolio_config import ROBUR_UNITS, ROBUR_VALUE_EUR, ROBUR_COST_EUR, PENSIONS, PENSION_VALUE_EUR, AS_OF
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 CHAT_ID = os.environ["CHAT_ID"]
 
 UNITS = ROBUR_UNITS
-NAV = ROBUR_NAV
-PURCHASE_VALUE = ROBUR_UNITS * ROBUR_AVG_PRICE_EUR
-
-current_value = UNITS * NAV
+PURCHASE_VALUE = ROBUR_COST_EUR
+current_value = ROBUR_VALUE_EUR
 profit = current_value - PURCHASE_VALUE
 profit_pct = (profit / PURCHASE_VALUE) * 100 if PURCHASE_VALUE else 0
 
 profit_emoji = "🟢" if profit >= 0 else "🔴"
 
-today = datetime.now().strftime("%d.%m.%Y")
-
 message = "📈 Robur Technology Daily\n\n"
-message += f"NAV manually set at {today}: {NAV:.4f} €\n"
+message += f"Swedbank snapshot: {AS_OF} (not live)\n"
 message += f"Units: {UNITS:.4f}\n"
 message += f"Current Value: {current_value:,.2f} €\n\n"
 message += f"Profit: {profit_emoji} {profit:+,.2f} € ({profit_pct:+.2f}%)"
+
+message += "\n\n🛟 Swedbank pensions · same snapshot\n"
+for name, _, _, value in PENSIONS:
+    message += f"{name}: {value:,.2f} €\n"
+message += f"Pension total: {PENSION_VALUE_EUR:,.2f} €"
 
 response = requests.post(
     f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
@@ -33,5 +33,6 @@ response = requests.post(
     timeout=30
 )
 
-print(response.status_code)
-print(response.text)
+if not response.ok:
+    raise RuntimeError(f"Telegram returned HTTP {response.status_code}.")
+print("Swedbank message sent successfully.")

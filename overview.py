@@ -4,8 +4,11 @@ import time
 import requests
 from portfolio_config import (
     CRYPTO_HOLDINGS,
-    ROBUR_UNITS,
-    ROBUR_NAV,
+    ROBUR_VALUE_EUR,
+    PENSION_VALUE_EUR,
+    AS_OF,
+    CASH_KNOWN,
+    UNVERIFIED_CRYPTO,
     STOCK_POSITIONS,
     CASH_EUR,
 )
@@ -71,6 +74,7 @@ def get_crypto_value_eur():
         "ETH": "ETH-EUR",
         "BNB": "BNB-EUR",
         "DOGE": "DOGE-EUR",
+        "BTC": "BTC-EUR",
     }
 
     total = 0
@@ -88,14 +92,9 @@ def get_crypto_value_eur():
 
         price, currency = get_chart(ticker)
 
-        print(
-            f"{symbol}: "
-            f"{amount} x {price} {currency}"
-        )
-
+        if currency != "EUR":
+            raise RuntimeError(f"Unexpected quote currency for {ticker}.")
         total += amount * price
-
-    print(f"Crypto total: {total:.2f} EUR")
 
     return total
 
@@ -104,7 +103,10 @@ def get_crypto_value_eur():
 # TRADING 212
 # =========================================================
 
-def to_eur(price, currency, ticker, eurusd, gbpeur):
+def to_eur(price, currency, ticker, eurusd, gbpeur, chfeur):
+
+    if currency == "CHF":
+        return price * chfeur
 
     if currency == "USD":
         return price / eurusd
@@ -118,7 +120,9 @@ def to_eur(price, currency, ticker, eurusd, gbpeur):
     if ticker.endswith(".L") and price > 1000:
         return (price / 100) * gbpeur
 
-    return price
+    if currency == "EUR":
+        return price
+    raise RuntimeError(f"Unsupported quote currency for {ticker}.")
 
 
 def get_trading212_value_eur():
@@ -127,6 +131,7 @@ def get_trading212_value_eur():
 
     eurusd = get_fx("EURUSD=X")
     gbpeur = get_fx("GBPEUR=X")
+    chfeur = get_fx("CHFEUR=X")
 
     total = CASH_EUR
 
@@ -135,8 +140,6 @@ def get_trading212_value_eur():
         name,
         ticker,
         shares,
-        avg_price,
-        avg_currency,
     ) in STOCK_POSITIONS:
 
         price, currency = get_chart(ticker)
@@ -147,19 +150,12 @@ def get_trading212_value_eur():
             ticker,
             eurusd,
             gbpeur,
+            chfeur,
         )
 
         value = shares * price_eur
 
-        print(
-            f"{name}: "
-            f"{shares} x {price_eur:.4f} EUR "
-            f"= {value:.2f} EUR"
-        )
-
         total += value
-
-    print(f"Trading212 total: {total:.2f} EUR")
 
     return total
 
@@ -170,12 +166,7 @@ def get_trading212_value_eur():
 
 crypto_value = get_crypto_value_eur()
 
-robur_value = ROBUR_UNITS * ROBUR_NAV
-
-print(
-    f"Robur: {ROBUR_UNITS} x {ROBUR_NAV} "
-    f"= {robur_value:.2f} EUR"
-)
+robur_value = ROBUR_VALUE_EUR
 
 trading212_value = get_trading212_value_eur()
 
@@ -183,6 +174,7 @@ total_net_worth = (
     crypto_value
     + robur_value
     + trading212_value
+    + PENSION_VALUE_EUR
 )
 
 
@@ -193,11 +185,12 @@ total_net_worth = (
 message = "💎 Portfolio Overview\n\n"
 
 message += f"🪙 Crypto: {fmt_eur(crypto_value)}\n"
-message += f"📈 Robur: {fmt_eur(robur_value)}\n"
+message += f"📈 Robur: {fmt_eur(robur_value)} (snapshot {AS_OF})\n"
+message += f"🛟 Swedbank pensions: {fmt_eur(PENSION_VALUE_EUR)} (snapshot {AS_OF})\n"
 message += f"🏦 Trading212: {fmt_eur(trading212_value)}\n\n"
 
 message += (
-    f"💎 Total Net Worth: "
+    f"💎 Tracked investments: "
     f"{fmt_eur(total_net_worth)}"
 )
 
@@ -205,6 +198,12 @@ message += (
 # =========================================================
 # SEND TELEGRAM
 # =========================================================
+
+if not CASH_KNOWN:
+    message += "\nTrading 212 cash not included (not confirmed)."
+if UNVERIFIED_CRYPTO:
+    message += "\nUnconfirmed crypto not included: " + ", ".join(UNVERIFIED_CRYPTO)
+
 
 def send_telegram(text):
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"

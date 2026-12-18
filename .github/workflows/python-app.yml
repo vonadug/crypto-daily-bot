@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   run-bot:
@@ -15,11 +15,12 @@ jobs:
     env:
       BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
       CHAT_ID: ${{ secrets.CHAT_ID }}
-      BINANCE_API_KEY: ${{ secrets.BINANCE_API_KEY }}
-      BINANCE_API_SECRET: ${{ secrets.BINANCE_API_SECRET }}
+      PORTFOLIO_INPUT_JSON: ${{ secrets.PORTFOLIO_INPUT_JSON }}
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -45,14 +46,6 @@ jobs:
         run: python stocks.py
 
       
-      - name: Save portfolio state
-        run: |
-          git config user.name "github-actions"
-          git config user.email "github-actions@github.com"
-          git add portfolio_state.json stocks_state.json || true
-          git commit -m "Update portfolio state" || echo "No changes to commit"
-          git push
-
       - name: Flag failed portfolio overview
         if: ${{ !cancelled() && steps.portfolio_overview.outcome == 'failure' }}
         run: |

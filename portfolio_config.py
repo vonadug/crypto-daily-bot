@@ -1,52 +1,69 @@
-# =========================
-# CRYPTO
-# Update amounts after monthly purchases
-# =========================
+"""Private portfolio inputs are provided only through a repository Actions secret."""
+import json
+import math
+import os
 
-CRYPTO_HOLDINGS = {
-    "TRX": 9491.90320483,
-    "SOL": 14.56053673,
-    "ADA": 5092.68027346,
-    "ETH": 0.30774651,
-    "BNB": 0.83284646,
-    "DOGE": 505.96792929,
-}
-
-
-# =========================
-# ROBUR
-# Update units after purchases
-# Update NAV manually if Swedbank API is unavailable
-# =========================
-
-ROBUR_UNITS = 374.5756
-ROBUR_NAV = 26.750
-ROBUR_AVG_PRICE_EUR = 23.81
-
-
-# =========================
-# TRADING212
-# Update share counts after purchases
-# =========================
-
-CASH_EUR = 112.19
-
-STOCK_POSITIONS = [
-    ("ETF", "VUSA GBP", "VUSA.L", 29.50884384, 84.0511, "GBP"),
-    ("ETF", "VUSA EUR", "VUSA.AS", 23.1595811, 114.794, "EUR"),
-
-    ("Quantum", "IONQ", "IONQ", 52.72023855, 23.28, "USD"),
-    ("Quantum", "QBTS", "QBTS", 43.27044534, 3.21, "USD"),
-    ("Quantum", "RGTI", "RGTI", 48.42251765, 2.98, "USD"),
-
-    ("Growth", "Alphabet", "ABEA.DE", 2.26684399, 168.64, "EUR"),
-    ("Growth", "Apple", "AAPL", 1.85749719, 202.10, "USD"),
-    ("Growth", "Amazon", "AMZ.DE", 1.98239526, 180.38, "EUR"),
-    ("Growth", "Meta", "FB2A.DE", 0.63673601, 533.30, "EUR"),
-    ("Growth", "Microsoft", "MSF.DE", 0.91873877, 399.56, "EUR"),
-    ("Growth", "Nvidia", "NVD.DE", 2.74596425, 113.41, "EUR"),
-    
-    ("2026 Finds", "ASML", "ASML.AS", 0.00629119, 1669.00, "EUR"),
-    ("2026 Finds", "Franklin Korea", "FLRK.L", 0.10769967, 84.03, "GBP"),
-    ("2026 Finds", "WisdomTree Quantum", "WQTM.DE", 0.24038461, 37.44, "EUR"),
+STOCKS = [
+    ("ETF", "VUSA GBP", "VUSA.L"),
+    ("ETF", "VUSA EUR", "VUSA.AS"),
+    ("ETF", "VWCE", "VWCE.DE"),
+    ("Quantum", "IONQ", "IONQ"),
+    ("Quantum", "QBTS", "QBTS"),
+    ("Quantum", "RGTI", "RGTI"),
+    ("Growth", "Alphabet", "ABEA.DE"),
+    ("Growth", "Apple", "AAPL"),
+    ("Growth", "Amazon", "AMZ.DE"),
+    ("Growth", "Meta", "FB2A.DE"),
+    ("Growth", "Microsoft", "MSF.DE"),
+    ("Growth", "Nvidia", "NVD.DE"),
+    ("2026 Finds", "ASML", "ASML.AS"),
+    ("2026 Finds", "Franklin Korea", "FLRK.L"),
+    ("2026 Finds", "WisdomTree Quantum", "WQTM.DE"),
+    ("IndustrialFuture", "Schneider Electric", "SU.PA"),
+    ("IndustrialFuture", "Siemens", "SIE.DE"),
+    ("IndustrialFuture", "ABB", "ABBN.SW"),
+    ("IndustrialFuture", "Keyence", "KEE.F"),
 ]
+
+
+def amount(value):
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        raise ValueError
+    if not math.isfinite(value) or value < 0:
+        raise ValueError
+    return value
+
+
+try:
+    snapshot = json.loads(os.environ["PORTFOLIO_INPUT_JSON"])
+    AS_OF = snapshot["as_of"]
+    STOCK_AS_OF = snapshot["stock_as_of"]
+    CRYPTO_HOLDINGS = {
+        ticker: amount(quantity)
+        for ticker, quantity in snapshot["crypto"].items()
+        if ticker in {"TRX", "SOL", "ADA", "ETH", "BNB", "DOGE", "BTC"}
+    }
+    UNVERIFIED_CRYPTO = tuple(
+        ticker for ticker in snapshot.get("unverified_crypto", ())
+        if ticker in {"TRX", "SOL", "ADA", "ETH", "BNB", "DOGE", "BTC"}
+        and ticker not in CRYPTO_HOLDINGS
+    )
+    ROBUR_UNITS = amount(snapshot["robur"]["units"])
+    ROBUR_VALUE_EUR = amount(snapshot["robur"]["value_eur"])
+    ROBUR_COST_EUR = amount(snapshot["robur"]["cost_eur"])
+    PENSIONS = [(name, amount(units), amount(nav), amount(value))
+                for name, units, nav, value in snapshot["pensions"]]
+    PENSION_VALUE_EUR = sum(row[3] for row in PENSIONS)
+    CASH_KNOWN = snapshot["cash_eur"] is not None
+    CASH_EUR = amount(snapshot["cash_eur"]) if CASH_KNOWN else 0
+    GROUP_COST_EUR = {name: amount(cost)
+                      for name, cost in snapshot["group_cost_eur"].items()}
+    configured = snapshot["stocks"]
+    if set(configured) != {ticker for _, _, ticker in STOCKS}:
+        raise ValueError
+    STOCK_POSITIONS = [(group, name, ticker, amount(configured[ticker]))
+                       for group, name, ticker in STOCKS]
+    if not CRYPTO_HOLDINGS or not sum(CRYPTO_HOLDINGS.values()) or not sum(configured.values()):
+        raise ValueError
+except (KeyError, TypeError, ValueError, AttributeError):
+    raise SystemExit("Private portfolio configuration missing or invalid.") from None

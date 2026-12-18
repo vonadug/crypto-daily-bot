@@ -1,15 +1,13 @@
 import os
-import json
 import requests
-from portfolio_config import STOCK_POSITIONS, CASH_EUR
+from portfolio_config import STOCK_POSITIONS, CASH_EUR, CASH_KNOWN, GROUP_COST_EUR, STOCK_AS_OF
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 CHAT_ID = os.environ["CHAT_ID"]
 
-STATE_FILE = "stocks_state.json"
 POSITIONS = STOCK_POSITIONS
 
-GROUPS = ["ETF", "Quantum", "Growth", "2026 Finds"]
+GROUPS = ["ETF", "Quantum", "Growth", "IndustrialFuture", "2026 Finds"]
 
 
 def fmt_eur(value):
@@ -41,9 +39,12 @@ def get_fx(ticker):
 
 eurusd = get_fx("EURUSD=X")
 gbpeur = get_fx("GBPEUR=X")
+chfeur = get_fx("CHFEUR=X")
 
 
 def to_eur(price, currency, ticker):
+    if currency == "CHF":
+        return price * chfeur
     if currency == "USD":
         return price / eurusd
 
@@ -56,56 +57,32 @@ def to_eur(price, currency, ticker):
     if ticker.endswith(".L") and price > 1000:
         return (price / 100) * gbpeur
 
-    return price
+    if currency == "EUR":
+        return price
+    raise RuntimeError(f"Unsupported quote currency for {ticker}.")
 
-
-def avg_to_eur(avg_price, avg_currency):
-    if avg_currency == "USD":
-        return avg_price / eurusd
-
-    if avg_currency == "GBP":
-        return avg_price * gbpeur
-
-    return avg_price
-
-
-old_state = {}
-try:
-    with open(STATE_FILE, "r") as f:
-        old_state = json.load(f)
-except FileNotFoundError:
-    old_state = {}
 
 rows = []
-group_costs = {}
 group_values = {}
 
 total_value = CASH_EUR
 total_daily = 0
-total_cost = 0
 
-for group, name, ticker, shares, avg_price, avg_currency in POSITIONS:
+for group, name, ticker, shares in POSITIONS:
     price, prev_close, currency = get_chart(ticker)
 
     price_eur = to_eur(price, currency, ticker)
     prev_eur = to_eur(prev_close, currency, ticker)
-    avg_eur = avg_to_eur(avg_price, avg_currency)
 
     value = shares * price_eur
     prev_value = shares * prev_eur
     daily_value = value - prev_value
     daily_pct = (daily_value / prev_value) * 100 if prev_value else 0
 
-    cost = shares * avg_eur
-    profit = value - cost
-    profit_pct = (profit / cost) * 100 if cost else 0
-
-    group_costs[group] = group_costs.get(group, 0) + cost
     group_values[group] = group_values.get(group, 0) + value
 
     total_value += value
     total_daily += daily_value
-    total_cost += cost
 
     rows.append({
         "group": group,
@@ -114,13 +91,13 @@ for group, name, ticker, shares, avg_price, avg_currency in POSITIONS:
         "value": value,
         "daily_value": daily_value,
         "daily_pct": daily_pct,
-        "profit": profit,
-        "profit_pct": profit_pct,
     })
 
 total_prev = total_value - total_daily
 total_daily_pct = (total_daily / total_prev) * 100 if total_prev else 0
 
+cost_complete = set(group_values).issubset(GROUP_COST_EUR)
+total_cost = sum(GROUP_COST_EUR[g] for g in group_values) if cost_complete else 0
 total_profit = total_value - CASH_EUR - total_cost
 total_profit_pct = (total_profit / total_cost) * 100 if total_cost else 0
 
@@ -128,7 +105,9 @@ group_stats = {}
 
 for group in group_values:
     g_value = group_values[group]
-    g_cost = group_costs[group]
+    g_cost = GROUP_COST_EUR.get(group)
+    if g_cost is None:
+        continue
     g_profit = g_value - g_cost
     g_profit_pct = (g_profit / g_cost * 100) if g_cost else 0
 
@@ -136,14 +115,6 @@ for group in group_values:
         "profit": g_profit,
         "profit_pct": g_profit_pct,
     }
-
-previous_total = old_state.get("total_value")
-since_last = None
-since_last_pct = None
-
-if previous_total:
-    since_last = total_value - previous_total
-    since_last_pct = (since_last / previous_total) * 100
 
 best = max(rows, key=lambda x: x["daily_value"])
 weakest = min(rows, key=lambda x: x["daily_value"])
@@ -158,12 +129,9 @@ message = "📈 Trading212 Portfolio Daily\n\n"
 message += f"Total Value: {fmt_eur_plain(total_value)}\n"
 message += f"24h P/L: {total_emoji} {fmt_eur(total_daily)} ({total_daily_pct:+.2f}%)\n"
 
-if since_last is not None:
-    since_emoji = "🟢" if since_last >= 0 else "🔴"
-    message += f"Since Last Run: {since_emoji} {fmt_eur(since_last)} ({since_last_pct:+.2f}%)\n"
-
-message += f"Profit: {profit_emoji} {fmt_eur(total_profit)} ({total_profit_pct:+.2f}%)\n\n"
-
+if cost_complete:
+    message += f"Profit: {profit_emoji} {fmt_eur(total_profit)} ({total_profit_pct:+.2f}%)\n"
+message += f"Holdings statement: {STOCK_AS_OF}\n"
 message += "📈 Since Start\n\n"
 
 for group in GROUPS:
@@ -218,16 +186,8 @@ for group_name in GROUPS:
     message += "\n"
 
 message += "────────────────\n"
-message += f"💶 Cash: {fmt_eur_plain(CASH_EUR)}\n"
+message += f"💶 Cash: {fmt_eur_plain(CASH_EUR)}\n" if CASH_KNOWN else "💶 Cash: not confirmed, excluded\n"
 message += f"🏦 Total: {fmt_eur_plain(total_value)}"
-
-with open(STATE_FILE, "w") as f:
-    json.dump({
-        "total_value": total_value,
-        "positions": {
-            row["name"]: row["value"] for row in rows
-        }
-    }, f, indent=2)
 
 response = requests.post(
     f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
@@ -238,5 +198,6 @@ response = requests.post(
     timeout=20
 )
 
-print(response.status_code)
-print(response.text)
+if not response.ok:
+    raise RuntimeError(f"Telegram returned HTTP {response.status_code}.")
+print("Trading 212 message sent successfully.")

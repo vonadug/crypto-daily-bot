@@ -216,3 +216,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local private inputs and legacy snapshots must never be committed.
+.env
+*.private.json
+portfolio_state.json
+stocks_state.json

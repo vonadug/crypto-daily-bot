@@ -1,43 +1,14 @@
 import os
-import json
 import time
 import requests
-from portfolio_config import CRYPTO_HOLDINGS
+from portfolio_config import CRYPTO_HOLDINGS, UNVERIFIED_CRYPTO
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 CHAT_ID = os.environ["CHAT_ID"]
 
-STATE_FILE = "portfolio_state.json"
-
-# --------------------------------------------------
-# PORTFOLIO
-# --------------------------------------------------
-
 portfolio = {
-    "TRX": {
-        "ticker": "TRX-USD",
-        "amount": CRYPTO_HOLDINGS["TRX"],
-    },
-    "SOL": {
-        "ticker": "SOL-USD",
-        "amount": CRYPTO_HOLDINGS["SOL"],
-    },
-    "ADA": {
-        "ticker": "ADA-USD",
-        "amount": CRYPTO_HOLDINGS["ADA"],
-    },
-    "ETH": {
-        "ticker": "ETH-USD",
-        "amount": CRYPTO_HOLDINGS["ETH"],
-    },
-    "BNB": {
-        "ticker": "BNB-USD",
-        "amount": CRYPTO_HOLDINGS["BNB"],
-    },
-    "DOGE": {
-        "ticker": "DOGE-USD",
-        "amount": CRYPTO_HOLDINGS["DOGE"],
-    },
+    symbol: {"ticker": f"{symbol}-USD", "amount": amount}
+    for symbol, amount in CRYPTO_HOLDINGS.items() if amount > 0
 }
 
 
@@ -233,57 +204,6 @@ largest_share = (
 
 
 # --------------------------------------------------
-# PREVIOUS RUN STATE
-# --------------------------------------------------
-
-previous_total_eur = 0
-
-try:
-    with open(STATE_FILE, "r") as file:
-        state = json.load(file)
-
-        # New state format
-        previous_total_eur = state.get(
-            "last_total_value_eur",
-            0
-        )
-
-except (FileNotFoundError, json.JSONDecodeError):
-    previous_total_eur = 0
-
-
-# --------------------------------------------------
-# SINCE LAST RUN
-# --------------------------------------------------
-
-since_last_text = "First run: no previous value yet"
-
-if previous_total_eur > 0:
-
-    since_last = (
-        total_value_eur - previous_total_eur
-    )
-
-    since_last_percent = (
-        since_last
-        / previous_total_eur
-        * 100
-    )
-
-    since_emoji = (
-        "🟢"
-        if since_last >= 0
-        else "🔴"
-    )
-
-    since_last_text = (
-        f"{since_emoji} "
-        f"{since_last:+,.2f} € "
-        f"({since_last_percent:+.2f}%)"
-    )
-
-
-# --------------------------------------------------
 # COIN LINES
 # --------------------------------------------------
 
@@ -337,11 +257,9 @@ message += (
     f"({total_change_24h:+.2f}%)\n"
 )
 
-message += (
-    f"Since Last Run: "
-    f"{since_last_text}\n\n"
-)
-
+if UNVERIFIED_CRYPTO:
+    message += "\nNot included (balance not confirmed): " + ", ".join(UNVERIFIED_CRYPTO) + "\n"
+message += "\n"
 message += (
     f"🚀 Best Performer: "
     f"{best_performer['symbol']}\n"
@@ -379,22 +297,6 @@ response = requests.post(
     timeout=30,
 )
 
-response.raise_for_status()
-
-print(response.status_code)
-print(response.text)
-
-
-# --------------------------------------------------
-# SAVE STATE
-# --------------------------------------------------
-
-with open(STATE_FILE, "w") as file:
-    json.dump(
-        {
-            "last_total_value_eur": total_value_eur,
-            "last_total_value_usd": total_value_usd,
-        },
-        file,
-        indent=2,
-    )
+if not response.ok:
+    raise RuntimeError(f"Telegram returned HTTP {response.status_code}.")
+print("Crypto message sent successfully.")

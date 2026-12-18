@@ -14,6 +14,7 @@ on:
           - swedbank
           - trading212
           - configure_menu
+          - journal_check
 
 permissions:
   contents: read
@@ -40,6 +41,18 @@ jobs:
       - name: Install dependencies
         run: pip install requests
 
+      - name: Read private investment journal
+        if: ${{ inputs.report != 'configure_menu' }}
+        env:
+          INVEST_JOURNAL_CONFIG: ${{ secrets.INVEST_JOURNAL_CONFIG }}
+        run: python journal_sync.py
+
+      - name: Verify portfolio inputs without sending reports
+        if: ${{ inputs.report == 'journal_check' }}
+        env:
+          INVEST_JOURNAL_REQUIRED: "1"
+        run: python -c "import portfolio_config; print('Portfolio inputs validated; no report sent.')"
+
       - name: Install investment Telegram menu
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.report == 'configure_menu' }}
         env:
@@ -50,19 +63,27 @@ jobs:
         if: ${{ github.event_name == 'schedule' || inputs.report == 'all' || inputs.report == 'overview' }}
         id: portfolio_overview
         continue-on-error: true
+        env:
+          INVEST_JOURNAL_REQUIRED: "1"
         run: python overview.py
 
       - name: Run crypto bot
         if: ${{ github.event_name == 'schedule' || inputs.report == 'all' || inputs.report == 'crypto' }}
+        env:
+          INVEST_JOURNAL_REQUIRED: "1"
         run: python main.py
 
       - name: Run Robur bot
         if: ${{ github.event_name == 'schedule' || inputs.report == 'all' || inputs.report == 'swedbank' }}
         continue-on-error: true
+        env:
+          INVEST_JOURNAL_REQUIRED: "1"
         run: python robur.py
 
       - name: Run Trading212 bot
         if: ${{ github.event_name == 'schedule' || inputs.report == 'all' || inputs.report == 'trading212' }}
+        env:
+          INVEST_JOURNAL_REQUIRED: "1"
         run: python stocks.py
 
       
@@ -71,3 +92,7 @@ jobs:
         run: |
           echo "::error::Portfolio overview failed; separate reports were allowed to run."
           exit 1
+
+      - name: Remove private journal snapshot
+        if: ${{ always() }}
+        run: rm -f -- "$RUNNER_TEMP/investment-journal.json"

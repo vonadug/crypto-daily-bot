@@ -26,13 +26,19 @@ jobs:
           seq=0
           def call(url,payload,headers=None):
               req=urllib.request.Request(url,json.dumps(payload).encode(),{'Content-Type':'application/json',**(headers or {})})
-              with urllib.request.urlopen(req,timeout=25) as response:
-                  result=response.read(32768)
+              try:
+                  with urllib.request.urlopen(req,timeout=25) as response:
+                      result=response.read(32768)
+                      print('Endpoint HTTP status:', response.status, 'response bytes:', len(result))
+              except Exception as exc:
+                  print('Endpoint error type:', type(exc).__name__, 'status:', getattr(exc,'code',None))
+                  raise
               return json.loads(result) if result else {}
           def worker(text):
               global seq
               seq+=1
               result=call(endpoint,{'update_id':base+seq,'message':{'chat':{'id':chat,'type':'private'},'from':{'id':chat,'is_bot':False},'text':text}},{'X-Telegram-Bot-Api-Secret-Token':header})
+              print('Worker response method valid:',result.get('method')=='sendMessage','chat match:',result.get('chat_id')==chat,'keys:',sorted(result.keys()))
               assert result.get('method')=='sendMessage' and result.get('chat_id')==chat
               return result
           def keys(result):
@@ -48,6 +54,7 @@ jobs:
               assert info.get('url')==endpoint
               print('Verified actual investment bot and configured webhook.')
               menu=worker('/menu')
+              print('Menu button count:',len(keys(menu)))
               assert set(keys(menu))=={'📊 Обзор','🪙 Крипта','🏦 Swedbank','📈 Trading 212','➕ Добавить покупку'}
               print('Verified five live menu buttons.')
               ping=worker('/buy_test')
